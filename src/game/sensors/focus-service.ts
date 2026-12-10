@@ -149,14 +149,27 @@ export class FocusServiceProvider implements OrientationProvider {
   async drainTransitions(): Promise<DrainResult> {
     if (!this.running) return { transitions: [], lastProofTs: null };
     try {
-      const res = await this.module()?.drainTransitions();
+      const mod = this.module();
+      const res = await mod?.drainTransitions();
       const rows = res?.transitions ?? [];
+      let alive = true;
+      if (rows.length === 0 && mod) {
+        const stillRunning = await Promise.race([
+          mod.isRunning().catch(() => true),
+          new Promise<boolean>((resolve) => setTimeout(() => resolve(true), LIFECYCLE_POLL_MS * 2)),
+        ]);
+        if (!stillRunning) {
+          this.running = false;
+          alive = false;
+        }
+      }
       return {
         transitions: rows
           .filter((r) => r.kind !== 'heartbeat')
           .map((r) => ({ near: r.near, ts: r.ts })),
         lastProofTs: rows.length > 0 ? Math.max(...rows.map((r) => r.ts)) : null,
         dropped: res?.dropped ?? 0,
+        alive,
       };
     } catch {
       // A failed drain isn't an empty drain — flag it so the caller can

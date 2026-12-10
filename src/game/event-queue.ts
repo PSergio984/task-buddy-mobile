@@ -328,13 +328,14 @@ export class EventQueue {
         result.lastError = e instanceof Error ? e.message : String(e);
         if (isDeterministicReject(e)) {
           for (const ev of batch) ev.attempts = (ev.attempts ?? 0) + 1;
-          if (batch.every((ev) => (ev.attempts ?? 0) >= MAX_FLUSH_ATTEMPTS)) {
-            // The whole chunk exhausted its tries — dead-letter it so a
-            // schema-class poison can't freeze the FIFO forever.
-            const sentIds = new Set(batch.map((ev) => ev.client_event_id));
-            this.events = this.events.filter((ev) => !sentIds.has(ev.client_event_id));
-            this.deadLetters += batch.length;
-            result.dropped += batch.length;
+          const exhausted = batch.filter((ev) => (ev.attempts ?? 0) >= MAX_FLUSH_ATTEMPTS);
+          if (exhausted.length > 0) {
+            // Drop only items that exhausted their tries so newly-enqueued
+            // trailing events cannot wedge poisoned head items forever.
+            const dropIds = new Set(exhausted.map((ev) => ev.client_event_id));
+            this.events = this.events.filter((ev) => !dropIds.has(ev.client_event_id));
+            this.deadLetters += exhausted.length;
+            result.dropped += exhausted.length;
             await this.persistDeadLetters();
             await this.persist();
             continue;

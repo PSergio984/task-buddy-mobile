@@ -18,7 +18,16 @@ import type {
 
 export const TOKEN_STORAGE_KEY = 'task-buddy.access-token';
 
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000';
+const envApiUrl = process.env.EXPO_PUBLIC_API_URL;
+if (
+  typeof __DEV__ !== 'undefined' &&
+  !__DEV__ &&
+  process.env.NODE_ENV !== 'test' &&
+  (!envApiUrl || !envApiUrl.startsWith('https://'))
+) {
+  throw new Error('EXPO_PUBLIC_API_URL must be configured as an https:// URL in release builds');
+}
+export const API_URL = envApiUrl ?? 'http://localhost:8000';
 
 let onUnauthorized: (() => void) | null = null;
 /** Called when an authed request 401s — auth.ts registers the token-clear hook. */

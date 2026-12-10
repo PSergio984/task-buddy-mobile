@@ -98,14 +98,25 @@ const gear: GearItem[] = [
   },
 ];
 
+jest.setTimeout(15_000);
+
+const activeClients: QueryClient[] = [];
+
 async function renderScreen() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  activeClients.push(client);
   return await render(
     <QueryClientProvider client={client}>
       <ShopScreen />
     </QueryClientProvider>,
   );
 }
+
+afterEach(() => {
+  while (activeClients.length > 0) {
+    activeClients.pop()?.clear();
+  }
+});
 
 // Cold jest caches lazily load RN internals on the first render — that
 // cost lands inside the running test's 5s budget, so warm it here.

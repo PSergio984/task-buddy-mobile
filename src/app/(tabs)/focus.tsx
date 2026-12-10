@@ -294,7 +294,7 @@ export default function FocusScreen() {
       // Stop-in-flight must not re-arm sensors mid-teardown — a slow
       // drain/flush or a pending offline-stop retry can otherwise leave
       // coverage running past the end.
-      busy !== 'stop' &&
+      busy === null &&
       pendingStopId === null &&
       // A resume landing while disarm() still holds the machine gets arm()
       // =false — pdState in the deps refires this effect when it frees.
@@ -306,8 +306,9 @@ export default function FocusScreen() {
           if (armed && mountedRef.current) {
             activateKeepAwake();
           } else if (mountedRef.current) {
-            // arm() returned false — no provider could start. A silent
-            // refusal makes the toggle look broken on retry.
+            // arm() returned false — no provider could start. Reset phoneDown
+            // intent so the switch reflects reality and doesn't loop.
+            patch({ phoneDown: false });
             setNotice('Phone-down unavailable — no orientation sensor could start.');
           }
         })
@@ -357,6 +358,7 @@ export default function FocusScreen() {
         if ((await pd.arm(session.id).catch(() => false)) && mountedRef.current) {
           activateKeepAwake();
         } else if (mountedRef.current) {
+          patch({ phoneDown: false });
           setNotice('Phone-down unavailable — no orientation sensor could start.');
         }
       } else {

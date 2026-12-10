@@ -266,6 +266,10 @@ export class PhoneDownSession {
     };
     for (const provider of available) {
       if (!provider) continue;
+      if (gen !== this.armGen || this.machine.state === 'idle') {
+        await bailIfStale();
+        return false;
+      }
       try {
         await provider.start((e) => this.feedEdge(e));
         startedHere.push(provider);
@@ -314,8 +318,16 @@ export class PhoneDownSession {
     }
 
     for (const retro of this.retroProviders) {
+      if (gen !== this.armGen || this.machine.state === 'idle') {
+        await bailIfStale();
+        return false;
+      }
       try {
         if (await retro.isAvailable()) {
+          if (gen !== this.armGen || this.machine.state === 'idle') {
+            await bailIfStale();
+            return false;
+          }
           const recGen = await retro.startRecording();
           const entry = { retro, gen: recGen };
           retroHere.push(entry);
@@ -348,7 +360,7 @@ export class PhoneDownSession {
     // hand, not a face-down desk — drop it before it opens a fake span.
     // Buffered replays (ts older than a dwell) describe the past; the
     // current reading can't veto them.
-    if (e.edge === 'face_down' && this.now() - e.ts < STREAM_DEAD_MS * 2) {
+    if (!e.buffered && e.edge === 'face_down' && this.now() - e.ts < STREAM_DEAD_MS * 2) {
       const measuredUpright = this.runningProviders.some(
         (p) =>
           p.stillFlat === false &&
@@ -435,8 +447,10 @@ export class PhoneDownSession {
         } else {
           // The covering service died mid-gap: buffered rows prove coverage
           // only up to the last one — the unproven tail becomes a gap no
-          // Android retro can resolve, so it lands unverified.
-          const provenUntil = Math.min(this.coverageProofTs ?? gapFrom, now);
+          // Android retro can resolve, so it lands unverified. Clamp to
+          // >= gapFrom so a stale stamp from an earlier cycle never erases
+          // an intermediate foreground span.
+          const provenUntil = Math.max(gapFrom, Math.min(this.coverageProofTs ?? gapFrom, now));
           this.tracker.suspend(provenUntil);
           const gap = this.tracker.resume(now, this.runningProviders.length > 0);
           if (gap !== null) await this.resolveGap(gap);
@@ -521,6 +535,11 @@ export class PhoneDownSession {
           this.coverageProofTs = null;
           continue;
         }
+        if (drain.alive === false) {
+          this.runningProviders = this.runningProviders.filter((p) => p !== provider);
+          this.coverageProofTs = null;
+          continue;
+        }
         // Record this drain's proof BEFORE replaying its edges — a
         // buffered transition can close a span, and onSpanClosed must
         // judge coverage with the proof the same drain attested, not
@@ -532,9 +551,11 @@ export class PhoneDownSession {
           this.coverageProofTs = null;
         } else if (drain.lastProofTs !== null) {
           this.coverageProofTs = Math.max(this.coverageProofTs ?? 0, drain.lastProofTs);
+        } else if (provider.coversSuspension) {
+          this.coverageProofTs = null;
         }
         for (const t of drain.transitions) {
-          this.feedEdge({ edge: t.near ? 'face_down' : 'picked_up', ts: t.ts });
+          this.feedEdge({ edge: t.near ? 'face_down' : 'picked_up', ts: t.ts, buffered: true });
         }
       } catch {
         // One throwing provider must not starve the others' buffered edges.
@@ -652,7 +673,17 @@ export class PhoneDownSession {
    * providers, then flush the queue so queued evidence lands before the
    * session stops. Returns the resolved summary for the end-of-session card.
    */
-  async stop(): Promise<PhoneDownSummary> {
+  stop(): Promise<PhoneDownSummary> {
+    return this.closeSession();
+  }
+
+  /** Toggle off mid-session — same teardown + evidence emission; the
+   *  spans earned so far still belong to the session. */
+  disarm(): Promise<PhoneDownSummary> {
+    return this.closeSession();
+  }
+
+  private async closeSession(): Promise<PhoneDownSummary> {
     this.armGen++;
     await this.drainBuffers().catch(() => {});
     // Re-sampled after the drain — a multi-second drain must not
@@ -667,28 +698,6 @@ export class PhoneDownSession {
     // owns this.sessionId/spans/violations outright (even a same-id re-arm:
     // OFF→ON and pause→resume reuse session.id), and the emit below works
     // only on the snapshot so it can never steal them back.
-    const sessionId = this.sessionId;
-    const spans = this.spans;
-    const violations = this.violations;
-    this.sessionId = null;
-    this.spans = [];
-    this.violations = [];
-    await this.teardown(now);
-    return this.emitEvidence(sessionId, spans, violations);
-  }
-
-  /** Toggle off mid-session — same teardown + evidence emission; the
-   *  spans earned so far still belong to the session. */
-  async disarm(): Promise<PhoneDownSummary> {
-    this.armGen++;
-    await this.drainBuffers().catch(() => {});
-    // Re-sampled after the drain (see stop()) — a grace deadline that
-    // passed while suspended must mark the pending span violated.
-    const now = this.now();
-    this.settleGraceIfDue(now);
-    if (this.machine.state !== 'idle') {
-      this.machine.dispatch({ type: 'STOP', ts: now });
-    }
     const sessionId = this.sessionId;
     const spans = this.spans;
     const violations = this.violations;

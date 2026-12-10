@@ -411,4 +411,26 @@ describe('EventQueue', () => {
     await expect(queue.enqueue('habit_click', { habit_id: 1 })).rejects.toThrow('disk full');
     expect(queue.pending()).toHaveLength(0);
   });
+
+  it('dead-letters exhausted poison head without being wedged by a trailing newer event', async () => {
+    const post = jest
+      .fn()
+      .mockRejectedValueOnce(new ApiError(422, 'bad'))
+      .mockRejectedValueOnce(new ApiError(422, 'bad'))
+      .mockRejectedValueOnce(new ApiError(422, 'bad'))
+      .mockRejectedValueOnce(new ApiError(422, 'bad'))
+      .mockRejectedValueOnce(new ApiError(422, 'bad'))
+      .mockResolvedValueOnce(okResponse);
+    const { queue } = makeQueue({ post });
+    await queue.enqueue('bad', {});
+    for (let i = 0; i < 3; i++) await queue.flush();
+    // Trailing valid event arrives mid-cycle; bad reaches 5 attempts while valid has 2.
+    await queue.enqueue('good', {});
+    await queue.flush();
+    const fifth = await queue.flush();
+    expect(fifth.dropped).toBe(1);
+    expect(fifth.sent).toBe(1);
+    expect(fifth.pending).toBe(0);
+    expect(queue.deadLetterCount()).toBe(1);
+  });
 });

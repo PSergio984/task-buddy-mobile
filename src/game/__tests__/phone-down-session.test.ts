@@ -421,3 +421,100 @@ describe('PhoneDownSession — grace deadline honesty', () => {
     await session.stop();
   });
 });
+
+describe('PhoneDownSession — audit regression guards', () => {
+  it('stale arm() does not start or stop a newer arm on shared providers', async () => {
+    const clock = { now: 0 };
+    const queue = makeQueue();
+    let resolveAvail!: (ok: boolean) => void;
+    const start = jest.fn().mockResolvedValue(undefined);
+    const stop = jest.fn().mockResolvedValue(undefined);
+    const provider = fakeProvider({
+      isAvailable: jest
+        .fn()
+        .mockImplementationOnce(() => new Promise<boolean>((r) => (resolveAvail = r)))
+        .mockResolvedValueOnce(true),
+      start,
+      stop,
+    });
+    const session = new PhoneDownSession({
+      queue: queue.asQueue,
+      orientation: [provider],
+      retro: [],
+      now: () => clock.now,
+      drainPollMs: 60_000,
+    });
+
+    const firstArm = session.arm(1);
+    await session.disarm();
+    const secondArm = session.arm(1);
+    await expect(secondArm).resolves.toBe(true);
+
+    resolveAvail(true);
+    await expect(firstArm).resolves.toBe(false);
+    // start() ran only for secondArm, and stale firstArm never called stop() on it.
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(stop).toHaveBeenCalledTimes(0);
+
+    await session.stop();
+  });
+
+  it('buffered <3s face_down edge from drain is not vetoed by live upright accelerometer', async () => {
+    const clock = { now: 2_000 };
+    const queue = makeQueue();
+    const accel = fakeProvider({
+      name: 'accelerometer',
+      stillFlat: false,
+      lastSampleAt: 2_000,
+    });
+    const fgs = fakeProvider({
+      name: 'focus-service',
+      coversSuspension: true,
+      drainTransitions: jest.fn().mockResolvedValue({
+        transitions: [{ near: true, ts: 1_500 }],
+        lastProofTs: 2_000,
+        alive: true,
+      }),
+    });
+    const session = new PhoneDownSession({
+      queue: queue.asQueue,
+      orientation: [accel, fgs],
+      retro: [],
+      now: () => clock.now,
+      drainPollMs: 60_000,
+    });
+
+    await session.arm(7);
+    await (session as unknown as { drainBuffers: () => Promise<void> }).drainBuffers();
+    expect(session.state).toBe('running');
+    await session.stop();
+  });
+
+  it('dead covering service drops from activeProviderNames and does not claim liveCovering', async () => {
+    const clock = { now: 1_000 };
+    const queue = makeQueue();
+    const fgs = fakeProvider({
+      name: 'focus-service',
+      coversSuspension: true,
+      drainTransitions: jest.fn().mockResolvedValue({
+        transitions: [],
+        lastProofTs: null,
+        alive: false,
+      }),
+    });
+    const session = new PhoneDownSession({
+      queue: queue.asQueue,
+      orientation: [fgs],
+      retro: [],
+      now: () => clock.now,
+      drainPollMs: 60_000,
+    });
+
+    await session.arm(7);
+    expect(session.activeProviderNames).toEqual(['focus-service']);
+    await (session as unknown as { drainBuffers: () => Promise<void> }).drainBuffers();
+    expect(session.activeProviderNames).toEqual([]);
+    expect(session.liveCovering).toBe(false);
+    await session.stop();
+  });
+});

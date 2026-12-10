@@ -28,7 +28,7 @@ import {
 import { useAuth } from '@/api/auth';
 import { ApiError } from '@/api/client';
 import { dailiesApi } from '@/api/game';
-import type { Daily, DailyCheckInput, DailyCheckResponse, DailyInput } from '@/api/types';
+import type { Daily, DailyCheckInput, DailyCheckResponse, DailyInput, DailyPatch } from '@/api/types';
 import { toggled } from '@/components/game-utils';
 import { DailyEditor } from '@/components/dailies/daily-editor';
 import { DailyRow } from '@/components/dailies/daily-row';
@@ -144,7 +144,7 @@ export default function DailiesScreen() {
     },
   });
   const updateDaily = useMutation({
-    mutationFn: ({ id, input }: { id: number; input: DailyInput }) => dailiesApi.update(id, input),
+    mutationFn: ({ id, input }: { id: number; input: DailyPatch }) => dailiesApi.update(id, input),
     onSuccess: () => {
       setEditor(null);
       void queryClient.invalidateQueries({ queryKey: ['dailies'] });

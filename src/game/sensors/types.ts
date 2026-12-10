@@ -12,6 +12,8 @@ export interface OrientationEdgeEvent {
   edge: 'face_down' | 'picked_up';
   /** Epoch ms — sensor/native timestamp when known, else receipt time. */
   ts: number;
+  /** True when replayed from a native buffer (e.g. Android FGS drain). */
+  buffered?: boolean;
 }
 
 /** Buffered native transition (e.g. Android FGS proximity, recorded while
@@ -44,6 +46,11 @@ export interface DrainResult {
    * prior proofs can't stand in for data that never arrived.
    */
   failed?: boolean;
+  /**
+   * False when the covering service is confirmed dead (e.g. OS killed the
+   * Android FGS). Distinct from an empty buffer on a living service.
+   */
+  alive?: boolean;
 }
 
 export interface OrientationProvider {
