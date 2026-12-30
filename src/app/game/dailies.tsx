@@ -28,7 +28,13 @@ import {
 import { useAuth } from '@/api/auth';
 import { ApiError } from '@/api/client';
 import { dailiesApi } from '@/api/game';
-import type { Daily, DailyCheckInput, DailyCheckResponse, DailyInput, DailyPatch } from '@/api/types';
+import type {
+  Daily,
+  DailyCheckInput,
+  DailyCheckResponse,
+  DailyInput,
+  DailyPatch,
+} from '@/api/types';
 import { toggled } from '@/components/game-utils';
 import { DailyEditor } from '@/components/dailies/daily-editor';
 import { DailyRow } from '@/components/dailies/daily-row';
