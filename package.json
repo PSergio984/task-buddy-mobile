@@ -50,6 +50,9 @@
     "build:tokens": "node tools/tokens/build-tokens.js",
     "test:tokens": "node tools/tokens/test-tokens.js"
   },
+  "overrides": {
+    "cross-spawn": "^7.1.2"
+  },
   "jest": {
     "preset": "jest-expo",
     "setupFiles": [
