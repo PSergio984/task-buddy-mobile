@@ -60,11 +60,10 @@ jobs:
       - name: Build (export bundles)
         run: npx expo export --output-dir dist
 
-      # critical-only: the 3 current "high" findings are all zod DoS inside
-      # dev-time tooling (@expo/cli, eslint-config-expo) — none ship to the app.
-      # Upstream publishes no patched zod 3.x and zod 4 is API-breaking, so the
-      # only "fixes" npm offers are destructive. Dependabot watches for the real
-      # patch landing in the expo tree; revisit at SDK 59.
+      # critical-only: zod was resolved in PR #11 (dev-only zod 4.6.7 after
+      # @expo/cli 58.1.18 dropped zod). Remaining high findings are in
+      # dev/test-only tooling (parse5 via jest-expo/jsdom; js-yaml patched in
+      # this PR). Keep critical-only until upstream jest-expo updates jsdom.
       - name: Security audit
         run: npm audit --audit-level=critical
 
